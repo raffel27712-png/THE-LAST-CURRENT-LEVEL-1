@@ -1,32 +1,55 @@
-
-name: Build The Last Current
+name: Build The Last Current Android
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    paths:
+      - '**.zip'
+      - '.github/workflows/build-android.yml'
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Extract game project
+      - name: Find and extract Android project ZIP
+        shell: bash
         run: |
-          unzip -q The-Last-Current-Android-Project.zip
-          cp -a tlc_android/. .
+          set -euo pipefail
+          ZIP_FILE="$(find . -type f -iname 'The-Last-Current-Android-Project.zip' -not -path './.git/*' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo 'ERROR: The-Last-Current-Android-Project.zip was not found in this GitHub repository.'
+            echo 'Upload the ZIP to the repository (root is easiest), then commit it.'
+            echo 'Files currently in repository:'
+            find . -maxdepth 3 -type f -not -path './.git/*' | sort | head -200
+            exit 1
+          fi
+          echo "Found archive: $ZIP_FILE"
+          mkdir -p _android_extract
+          unzip -q "$ZIP_FILE" -d _android_extract
+          if [ -d _android_extract/tlc_android ]; then
+            cp -a _android_extract/tlc_android/. .
+          else
+            echo 'ERROR: ZIP did not contain the expected tlc_android/ folder.'
+            find _android_extract -maxdepth 3 -type f | sort | head -200
+            exit 1
+          fi
 
-      - uses: actions/setup-java@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - uses: android-actions/setup-android@v3
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
@@ -34,9 +57,11 @@ jobs:
       - name: Build APK and AAB
         run: gradle --no-daemon assembleDebug bundleRelease
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK and AAB
+        uses: actions/upload-artifact@v4
         with:
-          name: The-Last-Current
+          name: the-last-current-android-build
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
